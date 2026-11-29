@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="A short C++ refresher: let local objects release resources, then practice on a file reader.">
+    <title>01 · Let scope do the cleanup | Modern C++</title>
+    <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+<a class="skip-link" href="#lesson">Skip to lesson</a>
+<main>
+    <nav class="course-nav" aria-label="Course navigation">
+        <a href="../README.md">Course home</a>
+        <a href="#lesson">Lesson</a>
+        <a href="#example">Example</a>
+        <a href="#exercises">Exercises</a>
+        <a href="../reference/0001-lifetime-and-cleanup.html#glossary">Glossary</a>
+    </nav>
+
+    <header>
+        <div class="eyebrow">Modern C++ / Lesson 01</div>
+        <h1>Let scope do the cleanup</h1>
+        <p class="lead">Build a small file reader whose early returns still release the file.</p>
+        <p class="meta">15 to 20 minutes, including exercises · C++20 · Assumes C experience</p>
+    </header>
+
+    <section id="lesson" aria-labelledby="lesson-title">
+        <span class="section-number">The idea</span>
+        <h2 id="lesson-title">Give the file an owner</h2>
+        <p>In C, every exit after a successful <code>fopen</code> needs a route to <code>fclose</code>.
+            In C++, a local class object can do that work: its <strong>destructor</strong>, the cleanup
+            function called when the object is destroyed, runs when execution leaves its block,
+            including through an early <code>return</code>.
+            <a href="https://eel.is/c++draft/stmt.dcl">Language rule</a>.</p>
+        <p>An <strong>owner</strong> is the object responsible for releasing a resource. Here, the resource
+            is an open file, and its owner is an <code>std::ifstream</code>. This is <strong>RAII</strong>,
+            short for <em>Resource Acquisition Is Initialization</em>: bind resource management to an
+            object's lifetime so destruction releases what it owns.
+            <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rr-raii">Core Guidelines, R.1</a>.</p>
+        <p>The technique predates C++11. We start here because it underlies everyday use of modern
+            library types. You can see the same idea in
+            <a href="https://www.stroustrup.com/bs_faq2.html#finally">Stroustrup's file-handle example</a>.</p>
+    </section>
+
+    <section id="example" aria-labelledby="example-title">
+        <span class="section-number">Read the code</span>
+        <h2 id="example-title">One file, three return paths</h2>
+        <p>This function prints the first line. A failed file open normally records failure in the
+            stream's state; constructing <code>input</code> does not establish that the file opened.
+            That is why we check <code>!input</code>.
+            <a href="https://eel.is/c++draft/ifstream.cons">File opening</a>;
+            <a href="https://eel.is/c++draft/iostate.flags">stream state</a>.</p>
+        <figure>
+<pre><code>// Print the first line of a text file.
+// Input: path names the file; standard output is writable.
+// Output: 0 for a printed line, 1 for open failure, 2 for no readable line.
+// Side effects: reads the file and writes the line plus a newline to standard output.
+int print_first_line(const char* path) {
+    std::ifstream input{path};
+    if (!input) {
+        return 1;
+    }
+
+    std::string line;
+    if (!std::getline(input, line)) {
+        return 2;
+    }
+
+    std::cout &lt;&lt; line &lt;&lt; '\n';
+    return 0;
+}</code></pre>
+            <figcaption>The working function from
+                <a href="../exercises/0001-scope-cleanup/first_line.cpp">first_line.cpp</a>.
+                That file also contains the headers and <code>main</code>.</figcaption>
+        </figure>
+
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Expression</th><th scope="col">Read it as</th></tr></thead>
+                <tbody>
+                    <tr><td><code>std::ifstream input{path};</code></td>
+                        <td>Declare <code>input</code>; braces initialize it with <code>path</code>.
+                            <code>std::</code> selects a name from the standard-library namespace.</td></tr>
+                    <tr><td><code>std::string line;</code></td>
+                        <td>Construct an empty string that manages its character storage.</td></tr>
+                    <tr><td><code>std::getline(input, line)</code></td>
+                        <td>Read into <code>line</code>, growing it as needed; discard the newline.
+                            Test the returned stream to see whether extraction succeeded.
+                            <a href="https://eel.is/c++draft/string.io">Line input</a>.</td></tr>
+                    <tr><td><code>std::cout &lt;&lt; line &lt;&lt; '\n';</code></td>
+                        <td>Write the text and a newline to standard output.</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <p>At either return after <code>line</code>'s declaration, destruction runs in reverse
+            construction order: <code>line</code>, then <code>input</code>. The stream's owned file buffer
+            closes the file during destruction. At <code>return 1</code>, only <code>input</code> has
+            been constructed, and no file opened successfully.
+            <a href="https://eel.is/c++draft/stmt.dcl">Destruction order</a>;
+            <a href="https://eel.is/c++draft/filebuf.cons">file cleanup</a>.</p>
+
+        <aside class="callout">
+            <p>Automatic cleanup describes lifetime. A local <code>std::string</code> can own dynamically
+                allocated character storage; the data need not all live on the stack.
+                <a href="https://eel.is/c++draft/string.capacity">String storage</a>.</p>
+        </aside>
+
+        <details>
+            <summary>How far does the cleanup guarantee go?</summary>
+            <p>It applies on normal scope exit and during <strong>stack unwinding</strong>, the destruction
+                performed as an exception travels toward a handler. Abnormal process termination does
+                not guarantee this cleanup. We'll study exceptions separately.
+                <a href="https://eel.is/c++draft/except.ctor">Unwinding rules</a>.</p>
+        </details>
+    </section>
+
+    <section id="run" aria-labelledby="run-title">
+        <span class="section-number">Try it</span>
+        <h2 id="run-title">Compile and read a line</h2>
+        <p>Do exercise 1's prediction first. Then run these commands from a terminal:</p>
+<pre><code>cd '/home/dmedeiros/Documents/ChatGPT/Teach me C++'
+mkdir -p build
+g++ -std=c++20 -Wall -Wextra -Wpedantic \
+    exercises/0001-scope-cleanup/first_line.cpp \
+    -o build/first-line
+./build/first-line exercises/0001-scope-cleanup/notes.txt
+echo $?</code></pre>
+        <p>Expected output:</p>
+<pre><code>compile the tool
+0</code></pre>
+        <p><code>main</code> requires exactly one path argument. These are the program's exit statuses:</p>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Status</th><th scope="col">Meaning</th></tr></thead>
+                <tbody>
+                    <tr><td><code>0</code></td><td>Printed a line, including an empty line.</td></tr>
+                    <tr><td><code>1</code></td><td>Could not open the file.</td></tr>
+                    <tr><td><code>2</code></td><td>No readable line: empty file or failed input.</td></tr>
+                    <tr><td><code>64</code></td><td>Wrong argument count; usage goes to standard error.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="source-note">This exercise assumes writable standard output. Status 2 deliberately groups
+            empty input and read failure; fuller error reporting comes later.</p>
+    </section>
+
+    <section id="exercises" aria-labelledby="exercises-title">
+        <span class="section-number">Practice</span>
+        <h2 id="exercises-title">Make the cleanup reasoning yours</h2>
+
+        <article class="exercise" aria-labelledby="exercise-one">
+            <h3 id="exercise-one">1. Predict before running</h3>
+            <p>Consider a missing file, an empty file, and a readable file containing one line of text.
+                For each, name the status, the local class objects that get constructed, their destruction
+                order, and whether a file was open. Write your answers before revealing the check.</p>
+            <details>
+                <summary>Check your prediction</summary>
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th scope="col">Input</th><th scope="col">Status</th>
+                            <th scope="col">Objects and cleanup</th></tr></thead>
+                        <tbody>
+                            <tr><td>Missing file</td><td><code>1</code></td>
+                                <td>Construct and destroy <code>input</code> only. No file opened.</td></tr>
+                            <tr><td>Empty file</td><td><code>2</code></td>
+                                <td>Construct <code>input</code>, then <code>line</code>.
+                                    Destroy <code>line</code>, then <code>input</code>; the open file closes.</td></tr>
+                            <tr><td>One text line</td><td><code>0</code></td>
+                                <td>Same construction and destruction order as the empty file.
+                                    Print the line before cleanup.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>The <code>return 2</code> path needs no special cleanup branch.
+                    <a href="https://eel.is/c++draft/stmt.dcl">Check the lifetime rule</a>.</p>
+            </details>
+        </article>
+
+        <article class="exercise" aria-labelledby="exercise-two">
+            <h3 id="exercise-two">2. Skip empty lines</h3>
+            <p>Edit <a href="../exercises/0001-scope-cleanup/exercise.cpp">exercise.cpp</a> to print the
+                first <em>nonempty</em> line. Empty means zero characters: spaces and tabs count as
+                content. A final line without a newline must work too.</p>
+            <p>Keep statuses 0, 1, and 64. Return 2 if no nonempty line is extracted, including an empty
+                file or a file containing only empty lines. Use <code>std::getline</code> and
+                <code>line.empty()</code>; add no manual <code>close</code>, <code>free</code>,
+                <code>new</code>, or <code>delete</code>.</p>
+            <p>Run the checks from the workspace root; they compile your source automatically:</p>
+<pre><code>python3 -m unittest discover \
+    -s exercises/0001-scope-cleanup \
+    -p 'test_exercise.py' -v</code></pre>
+            <p>The starter intentionally fails the leading-empty-lines and all-empty-lines cases.
+                The other checks pass. The checks assess output and exit status; your explanation and
+                a source review establish how cleanup works.</p>
+            <details>
+                <summary>Show a hint, without the solution</summary>
+                <p>Use a <code>while</code> condition that calls <code>std::getline(input, line)</code>.
+                    Inside the loop, <code>line.empty()</code> tells you whether the extracted string
+                    has zero characters. Decide where a successful return belongs, and what should
+                    happen when the loop ends.
+                    <a href="https://eel.is/c++draft/string.capacity">The empty check</a>.</p>
+            </details>
+            <p>For a manual trial,
+                <a href="../exercises/0001-scope-cleanup/leading-empty.txt">leading-empty.txt</a>
+                starts with two empty lines; your completed program should print <code>keep this line</code>.</p>
+        </article>
+
+        <article class="exercise" aria-labelledby="exercise-three">
+            <h3 id="exercise-three">3. Explain it from memory</h3>
+            <p>Close the lesson. Explain why an early return can be safe here, and what would differ
+                if <code>input</code> were a raw <code>FILE*</code> returned by <code>fopen</code>.
+                At the start of your next session, try that explanation again before reopening your notes.</p>
+        </article>
+
+        <aside class="callout">
+            <p>Send your exercise 1 answers and modified code in chat, or say <em>ready for review</em>
+                after editing the file. Ask followup questions whenever a step, term, or compiler message
+                is unclear. Your answers will guide the next lesson.</p>
+        </aside>
+    </section>
+
+    <section aria-labelledby="reading-title">
+        <h2 id="reading-title">Read one rule</h2>
+        <p>Read <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rr-raii">C++ Core
+            Guidelines, R.1</a>, including its examples. Focus on which object releases each resource;
+            unfamiliar syntax can wait. Keep the
+            <a href="../reference/0001-lifetime-and-cleanup.html">lifetime reference</a> for lookup.</p>
+    </section>
+
+    <footer>
+        <p>Sources checked November 24, 2026. The linked C++ working draft is live, not a frozen C++20
+            edition. Lesson code uses C++20.</p>
+    </footer>
+</main>
+</body>
+</html>

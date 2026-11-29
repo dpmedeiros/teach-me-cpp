@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="A compact reference for resource ownership, RAII, and local object cleanup in C++.">
+    <title>Lifetime and cleanup | Modern C++ reference</title>
+    <link rel="stylesheet" href="../assets/course.css">
+</head>
+<body class="reference">
+<a class="skip-link" href="#glossary">Skip to glossary</a>
+<main>
+    <nav class="course-nav" aria-label="Course navigation">
+        <a href="../README.md">Course home</a>
+        <a href="../lessons/0001-scope-cleanup.html">Lesson 01</a>
+        <a href="../lessons/0001-scope-cleanup.html#exercises">Exercises</a>
+        <a href="#glossary">Glossary</a>
+    </nav>
+
+    <header>
+        <div class="eyebrow">Modern C++ / Reference 01</div>
+        <h1>Lifetime and cleanup</h1>
+        <p class="lead">Use an object's lifetime to release the resource it owns.</p>
+        <p class="meta">Companion to “Let scope do the cleanup” · C++20</p>
+    </header>
+
+    <section id="glossary" aria-labelledby="glossary-title">
+        <h2 id="glossary-title">The words</h2>
+        <dl>
+            <dt id="resource">Resource</dt>
+            <dd>Something acquired for use that must later be released, such as an open file or allocated memory.</dd>
+
+            <dt id="owner">Owner</dt>
+            <dd>The object responsible for releasing a resource.</dd>
+
+            <dt id="destructor">Destructor</dt>
+            <dd>The cleanup function called when a class object is destroyed.</dd>
+
+            <dt id="raii">RAII: Resource Acquisition Is Initialization</dt>
+            <dd>Binding resource management to an object's lifetime so destruction releases what it owns.
+                In the lesson, <code>input</code> owns the file after a successful open.</dd>
+
+            <dt id="scope">Scope</dt>
+            <dd>The part of the program where a declaration participates in name lookup.
+                A local declaration belongs to its enclosing block.</dd>
+
+            <dt id="lifetime">Lifetime</dt>
+            <dd>The period an object exists. For the lesson's class objects, it runs from completed
+                initialization until destruction begins. A resource's lifetime is managed through its owner.</dd>
+        </dl>
+        <p class="source-note">Sources:
+            <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rr-raii">Core Guidelines, R.1</a>;
+            <a href="https://eel.is/c++draft/stmt.dcl">local declarations</a>.</p>
+    </section>
+
+    <section aria-labelledby="rules-title">
+        <h2 id="rules-title">Rules to use while reading code</h2>
+        <ul>
+            <li>Leaving a block destroys its constructed automatic local objects in reverse construction
+                order. An early <code>return</code> counts.
+                <a href="https://eel.is/c++draft/stmt.dcl">Destruction rule</a>.</li>
+            <li>An <code>std::ifstream</code>'s owned file buffer closes its file during destruction.
+                <a href="https://eel.is/c++draft/filebuf.cons">File-buffer destructor</a>.</li>
+            <li>A local <code>std::string</code> can own dynamically allocated storage. Automatic cleanup
+                does not promise that all its characters are stack-allocated.
+                <a href="https://eel.is/c++draft/string.capacity">String storage</a>.</li>
+            <li>Unwinding toward an exception handler also destroys constructed automatic locals.
+                Abnormal process termination does not guarantee cleanup.
+                <a href="https://eel.is/c++draft/except.ctor">Unwinding rules</a>.</li>
+        </ul>
+    </section>
+
+    <section aria-labelledby="syntax-title">
+        <h2 id="syntax-title">The file-reader expressions</h2>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Expression</th><th scope="col">Purpose and effect</th></tr></thead>
+                <tbody>
+                    <tr><td><code>std::ifstream input{path};</code></td>
+                        <td>Input: file path. Output: a stream object. Side effect: attempts to open for
+                            reading; failure sets stream state.
+                            <a href="https://eel.is/c++draft/ifstream.cons">Opening</a>.</td></tr>
+                    <tr><td><code>!input</code></td>
+                        <td>Input: stream state. Output: true when failure is recorded. Side effects: none.
+                            <a href="https://eel.is/c++draft/iostate.flags">State checks</a>.</td></tr>
+                    <tr><td><code>std::getline(input, line)</code></td>
+                        <td>Input: stream and string. Output: the stream, testable in a condition.
+                            Side effects: consumes a line and replaces the string's contents;
+                            excludes the newline.
+                            <a href="https://eel.is/c++draft/string.io">Line input</a>.</td></tr>
+                    <tr><td><code>line.empty()</code></td>
+                        <td>Input: string. Output: true when its length is zero. Side effects: none.
+                            Spaces count as characters.
+                            <a href="https://eel.is/c++draft/string.capacity">Empty check</a>.</td></tr>
+                    <tr><td><code>std::cout &lt;&lt; line &lt;&lt; '\n';</code></td>
+                        <td>Input: string and newline. Output: the output stream.
+                            Side effect: writes to standard output.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>An empty line contains a newline but no preceding characters; <code>getline</code> succeeds
+            and leaves an empty string. An empty file yields no line. A final text line can succeed
+            without a terminating newline.
+            <a href="https://eel.is/c++draft/string.io">Extraction rules</a>.</p>
+    </section>
+
+    <section aria-labelledby="contract-title">
+        <h2 id="contract-title">Lesson 01's program contract</h2>
+        <p><a href="../exercises/0001-scope-cleanup/first_line.cpp">The reference program</a> takes one
+            file path and prints its first line plus a newline. It assumes writable standard output.</p>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th scope="col">Exit status</th><th scope="col">Result</th></tr></thead>
+                <tbody>
+                    <tr><td><code>0</code></td><td>Printed a line.</td></tr>
+                    <tr><td><code>1</code></td><td>Opening failed.</td></tr>
+                    <tr><td><code>2</code></td><td>No readable line; empty input and read failure are grouped.</td></tr>
+                    <tr><td><code>64</code></td><td>Wrong argument count; usage written to standard error.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p>The <a href="../lessons/0001-scope-cleanup.html#exercises">coding exercise</a> changes success
+            to the first <em>nonempty</em> line. If none is extracted, return 2. Keep whitespace significant.</p>
+    </section>
+
+    <footer>
+        <p>Primary reading:
+            <a href="https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rr-raii">Core Guidelines, R.1</a>.
+            Sources checked November 24, 2026. Draft links track the live C++ working draft, not a frozen
+            C++20 edition.</p>
+    </footer>
+</main>
+</body>
+</html>
