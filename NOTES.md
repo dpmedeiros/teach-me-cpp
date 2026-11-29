@@ -11,6 +11,7 @@
 - Begin later lessons with a short recall exercise; revisit earlier skills after a delay. Keep solutions behind an explicit reveal or provide them after an attempt.
 - Record demonstrated understanding separately from material merely provided. An exercise is not complete until the learner supplies evidence.
 - Start with small text-processing tools. Later project choices and pace remain adjustable; there is no fixed lesson count.
+- Keep root `index.html` current with available lessons and references, and point every Course home link to it.
 
 ## Current state
 - Lesson 1 is ready: [scoped resource cleanup using a file reader](lessons/0001-scope-cleanup.html), with a prediction exercise, a coding exercise, and recall practice.
